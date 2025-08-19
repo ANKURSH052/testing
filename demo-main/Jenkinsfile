@@ -2,44 +2,69 @@ pipeline {
     agent any
     options {
         ansiColor('xterm')
+        timestamps()
     }
     environment {
-        DOCKER_IMAGE = 'itguruanil/paytm-registration'
-        DOCKER_HUB_CREDENTIALS = credentials('dockerhub-creds')
+        // ✅ Your Docker Hub repo
+        DOCKER_IMAGE = 'ankursh052/paytm-registration'
     }
+
     stages {
         stage('Checkout') {
             steps {
-                git branch: 'main', url: 'https://github.com/aniljain19723/demo.git'
+                // ✅ Your GitHub repo
+                git branch: 'main', url: 'https://github.com/ANKURSH052/testing.git'
             }
         }
+
         stage('Build Docker Image') {
             steps {
-                sh "docker build -t ${DOCKER_IMAGE}:${BUILD_NUMBER} ."
+                sh '''
+                  COMMIT=$(git rev-parse --short HEAD)
+                  docker build -t ${DOCKER_IMAGE}:${BUILD_NUMBER} \
+                               -t ${DOCKER_IMAGE}:$COMMIT \
+                               -t ${DOCKER_IMAGE}:latest .
+                '''
             }
         }
+
         stage('Login to DockerHub') {
             steps {
-                withCredentials([usernamePassword(credentialsId: 'dockerhub-creds', usernameVariable: 'DOCKER_USER', passwordVariable: 'DOCKER_PASS')]) {
-                    sh "echo $DOCKER_PASS | docker login -u $DOCKER_USER --password-stdin"
+                withCredentials([usernamePassword(credentialsId: 'dockerhub-creds',
+                                                  usernameVariable: 'DOCKER_USER',
+                                                  passwordVariable: 'DOCKER_PASS')]) {
+                    sh '''
+                      echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin
+                    '''
                 }
             }
         }
+
         stage('Push to DockerHub') {
             steps {
-                sh "docker push ${DOCKER_IMAGE}:${BUILD_NUMBER}"
-                sh "docker tag ${DOCKER_IMAGE}:${BUILD_NUMBER} ${DOCKER_IMAGE}:latest"
-                sh "docker push ${DOCKER_IMAGE}:latest"
+                sh '''
+                  docker push ${DOCKER_IMAGE}:${BUILD_NUMBER}
+                  docker push ${DOCKER_IMAGE}:latest
+                '''
             }
         }
+
         stage('Deploy Locally') {
             steps {
-                sh """
-                docker rm -f paytm-registration || true
-                docker run -d -p 8081:80 --name paytm-registration ${DOCKER_IMAGE}:latest
-                """
+                sh '''
+                  docker rm -f paytm-registration || true
+                  docker run -d --name paytm-registration \
+                    -p 8081:80 \
+                    --restart unless-stopped \
+                    ${DOCKER_IMAGE}:latest
+                '''
             }
         }
     }
-}
 
+    post {
+        always {
+            sh 'docker logout || true'
+        }
+    }
+}
